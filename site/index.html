@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agentcarry — one bundle, every agent</title>
+<meta name="description" content="Identity, memory, skills, rules, MCP config and permissions in one portable bundle, compiled into Claude Code, Codex, Cursor, Gemini, Copilot and OpenCode.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/favicon.png" type="image/png">
+<meta property="og:title" content="agentcarry — one bundle, every agent">
+<meta property="og:description" content="Stop re-explaining yourself to every new coding agent. Carry identity, memory, skills, rules, MCP and permissions across all of them.">
+<meta property="og:image" content="https://bilal-junaid-jiwani.github.io/agentcarry/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="./"><img src="assets/logo.svg" alt="agentcarry logo">agentcarry</a>
+  <div class="links">
+    <a href="#how">How it works</a><a href="#bundle">The bundle</a>
+    <a href="docs.html">Docs</a>
+    <a href="https://github.com/Bilal-Junaid-Jiwani/agentcarry">GitHub</a>
+    <a href="https://pypi.org/project/agentcarry/">PyPI</a>
+  </div>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+  <span class="badge"><b>v0.1.0</b> · open spec · MIT · zero dependencies</span>
+  <h1>One bundle.<br>Every <span class="accent">agent.</span></h1>
+  <p class="sub">Identity, memory, skills, rules, MCP config and permissions in one
+  plain-file bundle — compiled into Claude Code, Codex, Cursor, Gemini CLI,
+  Copilot and OpenCode. Switch tools without starting from zero.</p>
+  <div class="install"><span class="prompt">$</span> pip install agentcarry</div>
+  <div class="cta">
+    <a class="btn primary" href="docs.html">Read the docs</a>
+    <a class="btn ghost" href="https://github.com/Bilal-Junaid-Jiwani/agentcarry">Star on GitHub</a>
+  </div>
+  <div class="term"><span class="p">$</span> agentcarry init --name bilal-agent
+bundle created at .agentcarry  identity 25c61008…  seal 8a47cc4771e8…
+<span class="p">$</span> agentcarry sync
+Claude Code  CLAUDE.md (created)
+Codex        AGENTS.md (created)
+Cursor       .cursor/rules/agentcarry.mdc (created)
+Gemini CLI   GEMINI.md (created)
+Copilot      .github/copilot-instructions.md (created)
+<span class="ok">sync complete — same memory, rules and permissions in every agent</span>
+<span class="p">$</span> agentcarry doctor
+<span class="dim">bundle seal: OK · secret scan: clean ·</span> doctor: healthy</div>
+</div></header>
+
+<div class="proof"><div class="wrap">
+  Works with <b>Claude Code</b> · <b>Codex</b> · <b>Cursor</b> · <b>Gemini CLI</b> ·
+  <b>Copilot</b> · <b>OpenCode</b> — plain Markdown + JSON, no account, no cloud.
+</div></div>
+
+<section id="how"><div class="wrap">
+  <h2>Why vendors won't build this</h2>
+  <p class="lede">Every harness keeps your memory in a private store. One-way import
+  exists; continuous neutral sync doesn't — because lock-in is the business model.
+  agentcarry is the layer none of them can credibly own.</p>
+  <div class="grid">
+    <div class="card"><div class="tag">Permissions</div>
+      <h3>Your red lines, everywhere</h3>
+      <p>Write “never push directly to main” once in <code>permissions.json</code>.
+      It compiles into every agent's instructions — the policy layer nobody else carries.</p></div>
+    <div class="card"><div class="tag">Full bundle</div>
+      <h3>Not one layer at a time</h3>
+      <p>Identity + memory + skills + rules + MCP config + permissions in one open
+      format, instead of six half-synced silos.</p></div>
+    <div class="card"><div class="tag">Sealed</div>
+      <h3>Proof nothing changed</h3>
+      <p>A hash-chain manifest seals every file. Export to another machine,
+      import verifies the seal and refuses tampered or path-escaping archives.</p></div>
+    <div class="card"><div class="tag">No clobbering</div>
+      <h3>Your files stay yours</h3>
+      <p>Sync writes inside managed blocks. Hand-written content outside the
+      markers is preserved; re-sync replaces, never duplicates.</p></div>
+    <div class="card"><div class="tag">Secret-safe</div>
+      <h3>Scanned before it travels</h3>
+      <p><code>doctor</code> flags API keys, tokens and private keys in the bundle.
+      Env-var references only — secrets never ride along.</p></div>
+    <div class="card"><div class="tag">Open spec</div>
+      <h3>No lock-in, including to us</h3>
+      <p>The bundle format is a published spec with a conformance self-check.
+      Any tool can read or write it.</p></div>
+  </div>
+</div></section>
+
+<section id="bundle" style="padding-top:0"><div class="wrap">
+  <h2>The bundle</h2>
+  <p class="lede">Seven plain files. Readable, diffable, committable.</p>
+  <table>
+    <tr><th>File</th><th>Carries</th><th>Compiles to</th></tr>
+    <tr><td><code>identity.json</code></td><td>Who this context belongs to</td><td>Seal + headers</td></tr>
+    <tr><td><code>memory.md</code></td><td>Durable facts</td><td>CLAUDE.md · AGENTS.md · GEMINI.md · .mdc · Copilot</td></tr>
+    <tr><td><code>rules.md</code></td><td>How agents work here</td><td>Same managed block everywhere</td></tr>
+    <tr><td><code>permissions.json</code></td><td>Never / ask / allow policy</td><td>Labelled policy lists per harness</td></tr>
+    <tr><td><code>mcp.json</code></td><td>MCP servers</td><td>.mcp.json · .cursor/mcp.json · .vscode/mcp.json · Gemini settings · Codex TOML</td></tr>
+    <tr><td><code>skills/</code></td><td>SKILL.md folders</td><td>.claude/skills · .agents/skills</td></tr>
+    <tr><td><code>manifest.json</code></td><td>Hash-chain seal</td><td><code>verify</code> / import check</td></tr>
+  </table>
+</div></section>
+
+<section class="faq" style="padding-top:0"><div class="wrap">
+  <h2>Questions</h2>
+  <details><summary>Is this another memory engine?</summary>
+    <p>No. Memory engines (mem0, claude-mem, OpenViking) store and retrieve.
+    agentcarry is the portable bundle and compiler around them: identity,
+    permissions, rules, MCP and skills included, in an open format.</p></details>
+  <details><summary>Will sync overwrite my CLAUDE.md?</summary>
+    <p>No. It writes inside <code>&lt;!-- agentcarry:begin --&gt;</code> …
+    <code>&lt;!-- agentcarry:end --&gt;</code> markers and preserves everything
+    outside them. MCP merges keep servers agentcarry didn't write.</p></details>
+  <details><summary>How do I move to a new machine?</summary>
+    <p><code>agentcarry export</code> zips the sealed bundle;
+    <code>agentcarry import bundle.zip</code> verifies the seal on arrival,
+    then <code>agentcarry sync</code> rebuilds every harness file.</p></details>
+  <details><summary>What does it cost?</summary>
+    <p>Nothing. MIT-licensed, stdlib-only Python, no account, no telemetry.</p></details>
+</div></section>
+
+<footer><div class="wrap">
+  <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="24" height="24">agentcarry</a>
+  <span>v0.1.0 · MIT © Bilal Junaid Jiwani</span>
+  <a href="docs.html">Docs</a>
+  <a href="https://github.com/Bilal-Junaid-Jiwani/agentcarry">GitHub</a>
+  <a href="https://pypi.org/project/agentcarry/">PyPI</a>
+  <a href="https://github.com/Bilal-Junaid-Jiwani/agentcarry/blob/main/SPEC.md">Spec</a>
+</div></footer>
+</body>
+</html>

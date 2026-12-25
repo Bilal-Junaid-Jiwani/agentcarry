@@ -1,0 +1,114 @@
+import json
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from agentcarry.cli import main, verify_bundle, scan_secrets  # noqa: E402
+
+
+class CarryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.bundle = self.root / ".agentcarry"
+        self.assertEqual(main(["--bundle", str(self.bundle), "init", "--name", "bilal-agent"]), 0)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_cli(self, *args):
+        return main(["--bundle", str(self.bundle), *args])
+
+    def test_init_layout(self):
+        for name in ("identity.json", "memory.md", "rules.md", "permissions.json", "mcp.json", "manifest.json"):
+            self.assertTrue((self.bundle / name).is_file(), name)
+        self.assertTrue((self.bundle / "skills").is_dir())
+
+    def test_init_refuses_overwrite(self):
+        self.assertEqual(self.run_cli("init"), 1)
+
+    def test_seal_verifies_then_breaks_on_edit(self):
+        self.assertEqual(self.run_cli("verify"), 0)
+        (self.bundle / "memory.md").write_text("# Memory\n\n- new fact\n")
+        good, problems = verify_bundle(self.bundle)
+        self.assertFalse(good)
+        self.assertTrue(any("memory.md" in p for p in problems))
+
+    def test_sync_writes_all_harnesses(self):
+        self.assertEqual(self.run_cli("sync", "--target", str(self.root)), 0)
+        for rel in ("CLAUDE.md", "AGENTS.md", "GEMINI.md",
+                    ".cursor/rules/agentcarry.mdc", ".github/copilot-instructions.md"):
+            text = (self.root / rel).read_text()
+            self.assertIn("agentcarry:begin", text, rel)
+            self.assertIn("Never:** push directly to main", text, rel)
+        self.assertIn("alwaysApply: true", (self.root / ".cursor/rules/agentcarry.mdc").read_text())
+
+    def test_sync_preserves_handwritten_content(self):
+        (self.root / "CLAUDE.md").write_text("# Mine\n\nHand written.\n")
+        self.run_cli("sync", "--target", str(self.root), "--harness", "claude")
+        text = (self.root / "CLAUDE.md").read_text()
+        self.assertIn("Hand written.", text)
+        # second sync replaces block, does not duplicate
+        self.run_cli("sync", "--target", str(self.root), "--harness", "claude")
+        self.assertEqual((self.root / "CLAUDE.md").read_text().count("agentcarry:begin"), 1)
+
+    def test_mcp_translation(self):
+        (self.bundle / "mcp.json").write_text(json.dumps({"mcpServers": {
+            "docs": {"command": "npx", "args": ["-y", "docs-mcp"]},
+            "remote": {"url": "https://example.com/mcp"},
+        }}))
+        self.run_cli("sync", "--target", str(self.root))
+        self.assertIn("docs", json.loads((self.root / ".mcp.json").read_text())["mcpServers"])
+        self.assertIn("docs", json.loads((self.root / ".cursor/mcp.json").read_text())["mcpServers"])
+        self.assertIn("docs", json.loads((self.root / ".vscode/mcp.json").read_text())["servers"])
+        gem = json.loads((self.root / ".gemini/settings.json").read_text())["mcpServers"]
+        self.assertEqual(gem["remote"]["httpUrl"], "https://example.com/mcp")
+        toml = (self.root / ".codex/config.toml").read_text()
+        self.assertIn("[mcp_servers.docs]", toml)
+        self.assertIn('command = "npx"', toml)
+
+    def test_skills_copied(self):
+        skill = self.bundle / "skills" / "demo-skill"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("---\nname: demo-skill\n---\nDo demo things.\n")
+        self.run_cli("sync", "--target", str(self.root))
+        self.assertTrue((self.root / ".claude/skills/demo-skill/SKILL.md").is_file())
+        self.assertTrue((self.root / ".agents/skills/demo-skill/SKILL.md").is_file())
+
+    def test_adopt_existing_instructions(self):
+        (self.root / "CLAUDE.md").write_text("# Project\n\nAlways use tabs.\n")
+        self.assertEqual(self.run_cli("adopt", "--target", str(self.root)), 0)
+        self.assertIn("Always use tabs.", (self.bundle / "memory.md").read_text())
+
+    def test_export_import_roundtrip(self):
+        archive = self.root / "bundle.zip"
+        self.assertEqual(self.run_cli("export", "--out", str(archive)), 0)
+        other = self.root / "other" / ".agentcarry"
+        self.assertEqual(main(["--bundle", str(other), "import", str(archive)]), 0)
+        good, _ = verify_bundle(other)
+        self.assertTrue(good)
+
+    def test_import_rejects_zip_slip(self):
+        evil = self.root / "evil.zip"
+        with zipfile.ZipFile(evil, "w") as zf:
+            zf.writestr("../escape.txt", "x")
+        self.assertEqual(self.run_cli("import", str(evil)), 1)
+        self.assertFalse((self.root / "escape.txt").exists())
+
+    def test_doctor_detects_drift_and_secrets(self):
+        self.run_cli("sync", "--target", str(self.root))
+        self.assertEqual(self.run_cli("doctor", "--target", str(self.root)), 0)
+        (self.bundle / "memory.md").write_text("# Memory\n\n- api_key = 'sk-1234567890abcdefghij'\n")
+        self.assertTrue(scan_secrets(self.bundle))
+        self.assertEqual(self.run_cli("doctor", "--target", str(self.root)), 1)
+
+    def test_conformance_and_status(self):
+        self.assertEqual(self.run_cli("conformance"), 0)
+        self.assertEqual(self.run_cli("status"), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

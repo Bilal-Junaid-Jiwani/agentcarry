@@ -1,0 +1,517 @@
+"""agentcarry — one portable bundle for every AI coding agent.
+
+Stdlib only. A bundle is a plain directory (default ``.agentcarry/``)
+holding identity, memory, rules, permissions, skills and MCP config.
+``sync`` compiles that bundle into each harness's native files inside
+managed blocks, so hand-written content outside the markers is kept.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import sys
+import uuid
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+VERSION = "0.1.0"
+SPEC_VERSION = "0.1"
+BEGIN = "<!-- agentcarry:begin (managed — edit .agentcarry/ instead) -->"
+END = "<!-- agentcarry:end -->"
+
+HARNESSES = {
+    "claude": {"label": "Claude Code", "instructions": "CLAUDE.md", "detect": [".claude", "CLAUDE.md"]},
+    "codex": {"label": "Codex", "instructions": "AGENTS.md", "detect": [".codex", "AGENTS.md"]},
+    "cursor": {"label": "Cursor", "instructions": ".cursor/rules/agentcarry.mdc", "detect": [".cursor"]},
+    "gemini": {"label": "Gemini CLI", "instructions": "GEMINI.md", "detect": [".gemini", "GEMINI.md"]},
+    "copilot": {"label": "Copilot", "instructions": ".github/copilot-instructions.md", "detect": [".github/copilot-instructions.md"]},
+    "opencode": {"label": "OpenCode", "instructions": "AGENTS.md", "detect": [".opencode", "opencode.json"]},
+}
+
+SECRET_PATTERNS = [
+    (re.compile(r"sk-[A-Za-z0-9_-]{20,}"), "API key (sk-…)"),
+    (re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"), "GitHub token"),
+    (re.compile(r"AKIA[0-9A-Z]{16}"), "AWS access key"),
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), "private key block"),
+    (re.compile(r"(?i)(password|passwd|secret|token)\s*[:=]\s*['\"][^'\"]{8,}['\"]"), "hardcoded secret assignment"),
+    (re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}"), "Slack token"),
+]
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def bundle_dir(args) -> Path:
+    return Path(args.bundle)
+
+
+def _read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def _write_json(path: Path, obj) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=2) + "\n", encoding="utf-8")
+
+
+# ---------------------------------------------------------------- manifest
+def bundle_files(root: Path) -> list[Path]:
+    return sorted(
+        p for p in root.rglob("*")
+        if p.is_file() and p.name != "manifest.json"
+    )
+
+
+def build_manifest(root: Path) -> dict:
+    identity = _read_json(root / "identity.json", {})
+    files, chain = {}, ""
+    for p in bundle_files(root):
+        rel = p.relative_to(root).as_posix()
+        digest = _sha(p.read_bytes())
+        files[rel] = digest
+        chain = _sha(f"{chain}:{rel}:{digest}".encode())
+    seal = _sha(f"{chain}:{identity.get('id', '')}".encode())
+    return {
+        "spec": SPEC_VERSION,
+        "tool": f"agentcarry {VERSION}",
+        "created": _now(),
+        "identity_id": identity.get("id", ""),
+        "files": files,
+        "chain": chain,
+        "seal": seal,
+    }
+
+
+def write_manifest(root: Path) -> dict:
+    manifest = build_manifest(root)
+    _write_json(root / "manifest.json", manifest)
+    return manifest
+
+
+def verify_bundle(root: Path) -> tuple[bool, list[str]]:
+    problems = []
+    stored = _read_json(root / "manifest.json", None)
+    if stored is None:
+        return False, ["manifest.json missing or unreadable"]
+    fresh = build_manifest(root)
+    for rel, digest in stored.get("files", {}).items():
+        if rel not in fresh["files"]:
+            problems.append(f"missing file: {rel}")
+        elif fresh["files"][rel] != digest:
+            problems.append(f"changed since seal: {rel}")
+    for rel in fresh["files"]:
+        if rel not in stored.get("files", {}):
+            problems.append(f"unsealed new file: {rel}")
+    if stored.get("chain") != fresh["chain"]:
+        problems.append("hash chain mismatch (bundle was edited after sealing)")
+    if stored.get("seal") != fresh["seal"]:
+        problems.append("seal mismatch")
+    return not problems, problems
+
+
+# ------------------------------------------------------------------- init
+def cmd_init(args) -> int:
+    root = bundle_dir(args)
+    if (root / "identity.json").exists() and not args.force:
+        print(f"bundle already exists at {root} (use --force to overwrite)")
+        return 1
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "skills").mkdir(exist_ok=True)
+    identity = {
+        "id": str(uuid.uuid4()),
+        "name": args.name or "agent",
+        "owner": args.owner or "",
+        "created": _now(),
+        "spec": SPEC_VERSION,
+    }
+    _write_json(root / "identity.json", identity)
+    files = {
+        "memory.md": "# Memory\n\nDurable facts every agent should know. One fact per line.\n\n- \n",
+        "rules.md": "# Rules\n\nHow agents should work in this project.\n\n- Keep changes small and tested.\n",
+    }
+    for name, text in files.items():
+        if not (root / name).exists() or args.force:
+            (root / name).write_text(text, encoding="utf-8")
+    if not (root / "permissions.json").exists() or args.force:
+        _write_json(root / "permissions.json", {
+            "never": ["push directly to main", "delete files without asking"],
+            "ask": ["install new dependencies", "change CI configuration"],
+            "allow": ["run the test suite", "read any file in this repo"],
+        })
+    if not (root / "mcp.json").exists() or args.force:
+        _write_json(root / "mcp.json", {"mcpServers": {}})
+    (root / "skills" / ".gitkeep").write_text("", encoding="utf-8")
+    manifest = write_manifest(root)
+    print(f"bundle created at {root}  identity {identity['id'][:8]}…  seal {manifest['seal'][:12]}…")
+    print("next: edit memory.md / rules.md / permissions.json, then `agentcarry sync`")
+    return 0
+
+
+# ------------------------------------------------------------------ adopt
+ADOPT_SOURCES = ["CLAUDE.md", "AGENTS.md", "GEMINI.md",
+                 ".github/copilot-instructions.md", ".cursorrules"]
+
+
+def cmd_adopt(args) -> int:
+    root, target = bundle_dir(args), Path(args.target)
+    if not (root / "identity.json").exists():
+        print("no bundle yet — run `agentcarry init` first")
+        return 1
+    adopted = []
+    memory = (root / "memory.md").read_text(encoding="utf-8")
+    for rel in ADOPT_SOURCES:
+        src = target / rel
+        if not src.is_file():
+            continue
+        text = src.read_text(encoding="utf-8", errors="replace")
+        text = re.sub(re.escape(BEGIN) + r".*?" + re.escape(END), "", text, flags=re.S).strip()
+        if text and text not in memory:
+            memory += f"\n## Adopted from {rel} ({_now()[:10]})\n\n{text}\n"
+            adopted.append(rel)
+    # Claude Code auto-memory topic files
+    for mem in sorted(target.glob(".claude/projects/*/memory/*.md")):
+        text = mem.read_text(encoding="utf-8", errors="replace").strip()
+        if text and text not in memory:
+            memory += f"\n## Adopted from {mem.name}\n\n{text}\n"
+            adopted.append(str(mem.relative_to(target)))
+    (root / "memory.md").write_text(memory, encoding="utf-8")
+    write_manifest(root)
+    print("adopted: " + (", ".join(adopted) if adopted else "nothing new found"))
+    return 0
+
+
+# ------------------------------------------------------------------- sync
+def render_block(root: Path) -> str:
+    identity = _read_json(root / "identity.json", {})
+    memory = (root / "memory.md").read_text(encoding="utf-8").strip() if (root / "memory.md").exists() else ""
+    rules = (root / "rules.md").read_text(encoding="utf-8").strip() if (root / "rules.md").exists() else ""
+    perms = _read_json(root / "permissions.json", {})
+    lines = [BEGIN,
+             f"# Carried context (agentcarry · {identity.get('name', 'agent')})",
+             "",
+             "This block is compiled from `.agentcarry/` and is identical in every",
+             "agent (Claude Code, Codex, Cursor, Gemini, Copilot, OpenCode).",
+             "Edit the bundle, then run `agentcarry sync`.", ""]
+    if memory:
+        lines += [memory, ""]
+    if rules:
+        lines += [rules, ""]
+    if perms:
+        lines.append("## Permissions (portable policy)")
+        for key, label in (("never", "Never"), ("ask", "Ask first"), ("allow", "Allowed")):
+            for item in perms.get(key, []):
+                lines.append(f"- **{label}:** {item}")
+        lines.append("")
+    lines.append(END)
+    return "\n".join(lines) + "\n"
+
+
+def apply_managed_block(path: Path, block: str, frontmatter: str = "") -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if BEGIN in text and END in text:
+            new = re.sub(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?",
+                         block, text, flags=re.S)
+            action = "updated"
+        else:
+            new = text.rstrip() + "\n\n" + block
+            action = "appended"
+    else:
+        new = frontmatter + block
+        action = "created"
+    path.write_text(new, encoding="utf-8")
+    return action
+
+
+def _merge_json(path: Path, key: str, servers: dict) -> None:
+    data = _read_json(path, {})
+    if not isinstance(data, dict):
+        data = {}
+    merged = dict(data.get(key, {})) if isinstance(data.get(key), dict) else {}
+    merged.update(servers)
+    data[key] = merged
+    _write_json(path, data)
+
+
+def sync_mcp(root: Path, target: Path, harnesses: list[str]) -> list[str]:
+    servers = _read_json(root / "mcp.json", {}).get("mcpServers", {})
+    if not servers:
+        return []
+    done = []
+    if "claude" in harnesses:
+        _merge_json(target / ".mcp.json", "mcpServers", servers); done.append(".mcp.json")
+    if "cursor" in harnesses:
+        _merge_json(target / ".cursor" / "mcp.json", "mcpServers", servers); done.append(".cursor/mcp.json")
+    if "copilot" in harnesses:
+        _merge_json(target / ".vscode" / "mcp.json", "servers", servers); done.append(".vscode/mcp.json")
+    if "gemini" in harnesses:
+        gem = {}
+        for name, cfg in servers.items():
+            cfg = dict(cfg)
+            if "url" in cfg and "httpUrl" not in cfg:
+                cfg["httpUrl"] = cfg.pop("url")
+            gem[name] = cfg
+        _merge_json(target / ".gemini" / "settings.json", "mcpServers", gem)
+        done.append(".gemini/settings.json")
+    if "codex" in harnesses:
+        lines = ["# agentcarry:begin (managed MCP servers)"]
+        for name, cfg in sorted(servers.items()):
+            lines.append(f"[mcp_servers.{name}]")
+            if cfg.get("command"):
+                lines.append(f'command = {json.dumps(cfg["command"])}')
+            if cfg.get("args"):
+                lines.append(f'args = {json.dumps(cfg["args"])}')
+            if cfg.get("url"):
+                lines.append(f'url = {json.dumps(cfg["url"])}')
+            lines.append("")
+        lines.append("# agentcarry:end")
+        path = target / ".codex" / "config.toml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        text = re.sub(r"# agentcarry:begin.*?# agentcarry:end\n?", "", text, flags=re.S)
+        path.write_text(text.rstrip() + "\n\n" + "\n".join(lines) + "\n", encoding="utf-8")
+        done.append(".codex/config.toml")
+    return done
+
+
+def sync_skills(root: Path, target: Path, harnesses: list[str]) -> list[str]:
+    skills = [p for p in (root / "skills").iterdir() if p.is_dir()] if (root / "skills").exists() else []
+    if not skills:
+        return []
+    dests = []
+    if "claude" in harnesses:
+        dests.append(target / ".claude" / "skills")
+    if set(harnesses) & {"codex", "cursor", "gemini", "copilot", "opencode"}:
+        dests.append(target / ".agents" / "skills")
+    done = []
+    for dest in dests:
+        for skill in skills:
+            out = dest / skill.name
+            if out.exists():
+                shutil.rmtree(out)
+            shutil.copytree(skill, out)
+            done.append(str(out.relative_to(target)))
+    return done
+
+
+def cmd_sync(args) -> int:
+    root, target = bundle_dir(args), Path(args.target)
+    if not (root / "identity.json").exists():
+        print("no bundle yet — run `agentcarry init` first")
+        return 1
+    harnesses = list(HARNESSES) if args.harness == "all" else [args.harness]
+    block = render_block(root)
+    seen_paths = set()
+    for name in harnesses:
+        rel = HARNESSES[name]["instructions"]
+        if rel in seen_paths:
+            continue
+        seen_paths.add(rel)
+        fm = ""
+        if name == "cursor":
+            fm = "---\ndescription: Carried agent context (agentcarry)\nalwaysApply: true\n---\n\n"
+        action = apply_managed_block(target / rel, block, fm)
+        print(f"{HARNESSES[name]['label']:<12} {rel} ({action})")
+    for rel in sync_mcp(root, target, harnesses):
+        print(f"{'MCP':<12} {rel} (merged)")
+    for rel in sync_skills(root, target, harnesses):
+        print(f"{'Skills':<12} {rel} (copied)")
+    write_manifest(root)
+    print("sync complete — same memory, rules and permissions in every agent")
+    return 0
+
+
+# ----------------------------------------------------------------- doctor
+def scan_secrets(root: Path) -> list[str]:
+    hits = []
+    for p in bundle_files(root):
+        try:
+            text = p.read_text(encoding="utf-8")
+        except Exception:
+            continue
+        for pattern, label in SECRET_PATTERNS:
+            if pattern.search(text):
+                hits.append(f"{p.relative_to(root).as_posix()}: possible {label} — use an env-var reference instead")
+    return hits
+
+
+def cmd_doctor(args) -> int:
+    root, target = bundle_dir(args), Path(args.target)
+    ok = True
+    print("harnesses detected in", target)
+    for name, spec in HARNESSES.items():
+        found = any((target / d).exists() for d in spec["detect"])
+        print(f"  {'✓' if found else '·'} {spec['label']}")
+    if not (root / "identity.json").exists():
+        print("bundle: MISSING — run `agentcarry init`")
+        return 1
+    good, problems = verify_bundle(root)
+    print(f"bundle seal: {'OK' if good else 'BROKEN'}")
+    for p in problems:
+        print(f"  ! {p}"); ok = False
+    block = render_block(root)
+    for name, spec in HARNESSES.items():
+        path = target / spec["instructions"]
+        if path.exists() and BEGIN in path.read_text(encoding="utf-8", errors="replace"):
+            current = re.search(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?",
+                                path.read_text(encoding="utf-8", errors="replace"), flags=re.S)
+            drift = not current or current.group(0) != block
+            print(f"  {spec['label']}: {'DRIFT — run sync' if drift else 'in sync'}")
+            ok = ok and not drift
+    secrets = scan_secrets(root)
+    for s in secrets:
+        print(f"  ! secret scan: {s}"); ok = False
+    if not secrets:
+        print("secret scan: clean")
+    print("doctor:", "healthy" if ok else "issues found")
+    return 0 if ok else 1
+
+
+# ------------------------------------------------------------ export/import
+def cmd_export(args) -> int:
+    root = bundle_dir(args)
+    if not (root / "identity.json").exists():
+        print("no bundle yet — run `agentcarry init` first")
+        return 1
+    write_manifest(root)
+    out = Path(args.out)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+        for p in sorted(root.rglob("*")):
+            if p.is_file():
+                zf.write(p, p.relative_to(root).as_posix())
+    print(f"exported {out} ({out.stat().st_size} bytes) — carry it to any machine")
+    return 0
+
+
+def cmd_import(args) -> int:
+    root = bundle_dir(args)
+    src = Path(args.archive)
+    if not src.is_file():
+        print(f"archive not found: {src}")
+        return 1
+    with zipfile.ZipFile(src) as zf:
+        for info in zf.infolist():
+            dest = (root / info.filename).resolve()
+            if not str(dest).startswith(str(root.resolve())):
+                print(f"refusing unsafe path in archive: {info.filename}")
+                return 1
+        root.mkdir(parents=True, exist_ok=True)
+        zf.extractall(root)
+    good, problems = verify_bundle(root)
+    if not good:
+        print("imported but seal check FAILED:")
+        for p in problems:
+            print(f"  ! {p}")
+        return 1
+    print(f"imported into {root} — seal verified, run `agentcarry sync`")
+    return 0
+
+
+def cmd_verify(args) -> int:
+    root = bundle_dir(args)
+    good, problems = verify_bundle(root)
+    if good:
+        manifest = _read_json(root / "manifest.json", {})
+        print(f"seal OK · {len(manifest.get('files', {}))} files · chain {manifest.get('chain', '')[:12]}…")
+        return 0
+    print("seal BROKEN:")
+    for p in problems:
+        print(f"  ! {p}")
+    return 1
+
+
+def cmd_conformance(args) -> int:
+    root = bundle_dir(args)
+    checks = []
+    def check(label, cond):
+        checks.append((label, bool(cond)))
+    identity = _read_json(root / "identity.json", {})
+    check("identity.json with id+name", identity.get("id") and identity.get("name"))
+    check("spec version declared", identity.get("spec") == SPEC_VERSION)
+    check("memory.md present", (root / "memory.md").is_file())
+    check("rules.md present", (root / "rules.md").is_file())
+    perms = _read_json(root / "permissions.json", None)
+    check("permissions.json never/ask/allow lists",
+          isinstance(perms, dict) and all(isinstance(perms.get(k), list) for k in ("never", "ask", "allow")))
+    mcp = _read_json(root / "mcp.json", None)
+    check("mcp.json with mcpServers object", isinstance(mcp, dict) and isinstance(mcp.get("mcpServers"), dict))
+    check("skills/ directory", (root / "skills").is_dir())
+    good, _ = verify_bundle(root)
+    check("manifest seal verifies", good)
+    check("no secrets in bundle", not scan_secrets(root))
+    for label, passed in checks:
+        print(f"  {'✓' if passed else '✗'} {label}")
+    score = sum(1 for _, p in checks if p)
+    print(f"conformance: {score}/{len(checks)}" + (" — agentcarry-compatible ✓" if score == len(checks) else ""))
+    return 0 if score == len(checks) else 1
+
+
+def cmd_status(args) -> int:
+    root = bundle_dir(args)
+    if not (root / "identity.json").exists():
+        print("no bundle yet — run `agentcarry init` first")
+        return 1
+    identity = _read_json(root / "identity.json", {})
+    skills = [p.name for p in (root / "skills").iterdir() if p.is_dir()] if (root / "skills").exists() else []
+    servers = list(_read_json(root / "mcp.json", {}).get("mcpServers", {}))
+    good, _ = verify_bundle(root)
+    print(f"agentcarry bundle at {root}")
+    print(f"  identity : {identity.get('name')} ({identity.get('id', '')[:8]}…)")
+    print(f"  skills   : {', '.join(skills) or 'none'}")
+    print(f"  mcp      : {', '.join(servers) or 'none'}")
+    print(f"  seal     : {'OK' if good else 'BROKEN — run sync to reseal'}")
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="agentcarry",
+        description="One portable bundle — identity, memory, skills, rules, MCP, permissions — for every AI coding agent.")
+    parser.add_argument("--version", action="version", version=f"agentcarry {VERSION}")
+    parser.add_argument("--bundle", default=".agentcarry", help="bundle directory (default .agentcarry)")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("init", help="create a bundle")
+    p.add_argument("--name", default="agent"); p.add_argument("--owner", default="")
+    p.add_argument("--force", action="store_true"); p.set_defaults(fn=cmd_init)
+
+    p = sub.add_parser("adopt", help="import existing CLAUDE.md/AGENTS.md/memory into the bundle")
+    p.add_argument("--target", default="."); p.set_defaults(fn=cmd_adopt)
+
+    p = sub.add_parser("sync", help="compile the bundle into every harness's native files")
+    p.add_argument("--target", default=".")
+    p.add_argument("--harness", default="all", choices=["all", *HARNESSES])
+    p.set_defaults(fn=cmd_sync)
+    sub.add_parser("apply", help="alias for sync").set_defaults(fn=cmd_sync, target=".", harness="all")
+
+    p = sub.add_parser("doctor", help="detect harnesses, drift and secrets")
+    p.add_argument("--target", default="."); p.set_defaults(fn=cmd_doctor)
+
+    p = sub.add_parser("export", help="zip the bundle for another machine")
+    p.add_argument("--out", default="agentcarry-bundle.zip"); p.set_defaults(fn=cmd_export)
+
+    p = sub.add_parser("import", help="import a bundle zip and verify its seal")
+    p.add_argument("archive"); p.set_defaults(fn=cmd_import)
+
+    sub.add_parser("verify", help="verify the manifest hash-chain seal").set_defaults(fn=cmd_verify)
+    sub.add_parser("conformance", help="run the agentcarry spec self-check").set_defaults(fn=cmd_conformance)
+    sub.add_parser("status", help="show bundle summary").set_defaults(fn=cmd_status)
+
+    args = parser.parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
