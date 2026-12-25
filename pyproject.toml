@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentcarry"
-version = "0.1.0"
+version = "0.1.1"
 description = "One portable bundle — identity, memory, skills, rules, MCP config, permissions — carried across Claude Code, Codex, Cursor, Gemini, Copilot and OpenCode."
 readme = "README.md"
 license = { text = "MIT" }

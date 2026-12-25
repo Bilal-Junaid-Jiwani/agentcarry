@@ -12,13 +12,15 @@ import hashlib
 import json
 import re
 import shutil
+import stat
 import sys
+import tempfile
 import uuid
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 SPEC_VERSION = "0.1"
 BEGIN = "<!-- agentcarry:begin (managed — edit .agentcarry/ instead) -->"
 END = "<!-- agentcarry:end -->"
@@ -402,20 +404,77 @@ def cmd_import(args) -> int:
     if not src.is_file():
         print(f"archive not found: {src}")
         return 1
-    with zipfile.ZipFile(src) as zf:
-        for info in zf.infolist():
-            dest = (root / info.filename).resolve()
-            if not str(dest).startswith(str(root.resolve())):
-                print(f"refusing unsafe path in archive: {info.filename}")
-                return 1
-        root.mkdir(parents=True, exist_ok=True)
-        zf.extractall(root)
-    good, problems = verify_bundle(root)
-    if not good:
-        print("imported but seal check FAILED:")
-        for p in problems:
-            print(f"  ! {p}")
+    if root.resolve() in (Path.cwd().resolve(), Path(root.anchor)):
+        print(f"refusing to import over {root} — pass a bundle directory")
         return 1
+    # Extract into a staging directory and verify the seal there first.
+    # The existing bundle is only replaced once the archive is known
+    # good, so a tampered or corrupt archive can never clobber it.
+    parent = root.resolve().parent
+    parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=".agentcarry-import-", dir=parent))
+    try:
+        try:
+            with zipfile.ZipFile(src) as zf:
+                seen = set()
+                for info in zf.infolist():
+                    name = info.filename
+                    # Reject absolute paths, ``..`` escapes (including
+                    # sibling-prefix tricks such as
+                    # ``../.agentcarry-evil/x``), duplicates and
+                    # symlink/hardlink entries before writing anything.
+                    parts = Path(name).parts
+                    dest = (staging / name).resolve()
+                    if (not name or Path(name).is_absolute() or ".." in parts
+                            or not dest.is_relative_to(staging.resolve())):
+                        print(f"refusing unsafe path in archive: {name}")
+                        return 1
+                    if name in seen:
+                        print(f"refusing duplicate entry in archive: {name}")
+                        return 1
+                    seen.add(name)
+                    mode = info.external_attr >> 16
+                    if stat.S_ISLNK(mode):
+                        print(f"refusing symlink entry in archive: {name}")
+                        return 1
+                    if info.is_dir():
+                        dest.mkdir(parents=True, exist_ok=True)
+                        continue
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with zf.open(info) as reader, open(dest, "wb") as writer:
+                        shutil.copyfileobj(reader, writer)
+        except zipfile.BadZipFile:
+            print(f"not a valid zip archive: {src}")
+            return 1
+        good, problems = verify_bundle(staging)
+        if not good:
+            print("import refused — seal check FAILED (existing bundle untouched):")
+            for p in problems:
+                print(f"  ! {p}")
+            return 1
+        # Swap staging into place; keep the old bundle until the new
+        # one is in, then drop it. Stale files from a previous bundle
+        # therefore never leak into the imported one.
+        backup = None
+        if root.exists():
+            backup = Path(tempfile.mkdtemp(prefix=".agentcarry-backup-", dir=parent))
+            backup.rmdir()
+            root.rename(backup)
+        try:
+            staging.rename(root)
+        except OSError:
+            if backup is not None and backup.exists() and not root.exists():
+                backup.rename(root)
+            raise
+        staging = None  # moved into place; nothing to clean up
+        if backup is not None:
+            if backup.is_dir() and not backup.is_symlink():
+                shutil.rmtree(backup, ignore_errors=True)
+            else:
+                backup.unlink(missing_ok=True)
+    finally:
+        if staging is not None:
+            shutil.rmtree(staging, ignore_errors=True)
     print(f"imported into {root} — seal verified, run `agentcarry sync`")
     return 0
 

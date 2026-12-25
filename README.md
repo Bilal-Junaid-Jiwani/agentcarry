@@ -71,7 +71,7 @@ sync complete — same memory, rules and permissions in every agent
 | `agentcarry sync [--harness all\|claude\|codex\|cursor\|gemini\|copilot\|opencode]` | Compile bundle into native files (instructions, MCP config, skills) |
 | `agentcarry doctor` | Detect harnesses, report drift, scan for secrets, check seal |
 | `agentcarry export [--out bundle.zip]` | Zip the bundle for another machine |
-| `agentcarry import bundle.zip` | Import + verify seal (rejects zip-slip) |
+| `agentcarry import bundle.zip` | Import + verify seal in staging first — a tampered archive never clobbers your existing bundle (rejects zip-slip) |
 | `agentcarry verify` | Verify the manifest hash chain |
 | `agentcarry conformance` | Run the open-spec self-check |
 | `agentcarry status` | Bundle summary |

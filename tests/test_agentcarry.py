@@ -98,6 +98,53 @@ class CarryTest(unittest.TestCase):
         self.assertEqual(self.run_cli("import", str(evil)), 1)
         self.assertFalse((self.root / "escape.txt").exists())
 
+    def test_import_rejects_sibling_prefix_escape(self):
+        # ../.agentcarry-evil/... shares a string prefix with the
+        # bundle path (.agentcarry) but is outside it.
+        evil = self.root / "evil2.zip"
+        with zipfile.ZipFile(evil, "w") as zf:
+            zf.writestr("../.agentcarry-evil/escape.txt", "x")
+        self.assertEqual(self.run_cli("import", str(evil)), 1)
+        self.assertFalse((self.root / ".agentcarry-evil").exists())
+        self.assertFalse((self.bundle / ".agentcarry-evil").exists())
+        good, _ = verify_bundle(self.bundle)
+        self.assertTrue(good)
+
+    def test_tampered_import_does_not_clobber_existing_bundle(self):
+        archive = self.root / "bundle.zip"
+        self.assertEqual(self.run_cli("export", "--out", str(archive)), 0)
+        original = (self.bundle / "memory.md").read_text()
+        tampered = self.root / "tampered.zip"
+        with zipfile.ZipFile(archive) as zin, \
+                zipfile.ZipFile(tampered, "w") as zout:
+            for info in zin.infolist():
+                data = zin.read(info.filename)
+                if info.filename == "memory.md":
+                    data = b"TAMPERED\n"
+                zout.writestr(info.filename, data)
+        self.assertEqual(self.run_cli("import", str(tampered)), 1)
+        self.assertEqual((self.bundle / "memory.md").read_text(), original)
+        good, _ = verify_bundle(self.bundle)
+        self.assertTrue(good)
+
+    def test_import_rejects_invalid_zip_cleanly(self):
+        bad = self.root / "bad.zip"
+        bad.write_bytes(b"not a zip")
+        self.assertEqual(self.run_cli("import", str(bad)), 1)
+        good, _ = verify_bundle(self.bundle)
+        self.assertTrue(good)
+
+    def test_import_replaces_stale_files(self):
+        archive = self.root / "bundle.zip"
+        self.assertEqual(self.run_cli("export", "--out", str(archive)), 0)
+        stale = self.bundle / "skills" / "stale-skill"
+        stale.mkdir(parents=True)
+        (stale / "SKILL.md").write_text("old\n")
+        self.assertEqual(self.run_cli("import", str(archive)), 0)
+        self.assertFalse(stale.exists())
+        good, _ = verify_bundle(self.bundle)
+        self.assertTrue(good)
+
     def test_doctor_detects_drift_and_secrets(self):
         self.run_cli("sync", "--target", str(self.root))
         self.assertEqual(self.run_cli("doctor", "--target", str(self.root)), 0)

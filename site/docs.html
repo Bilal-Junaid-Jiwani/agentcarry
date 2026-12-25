@@ -23,7 +23,7 @@
 </div></nav>
 
 <main class="doc"><div class="wrap" style="padding-top:56px;padding-bottom:72px">
-  <span class="badge"><b>v0.1.0</b> · CLI reference</span>
+  <span class="badge"><b>v0.1.1</b> · CLI reference</span>
   <h1 style="font-size:44px">Docs</h1>
   <p class="sub">Install, create a bundle, adopt what you already have, sync everywhere.</p>
 
@@ -47,7 +47,7 @@ agentcarry doctor                 # drift + secrets + seal</pre>
     <tr><td><code>sync [--target DIR] [--harness all|claude|codex|cursor|gemini|copilot|opencode]</code></td><td>Compile instructions (managed block), MCP config (translated per harness) and skills.</td></tr>
     <tr><td><code>doctor [--target DIR]</code></td><td>Detect installed harnesses, report drift from the bundle, scan for secrets, check the seal. Exit 1 on issues.</td></tr>
     <tr><td><code>export [--out FILE]</code></td><td>Zip the sealed bundle for another machine.</td></tr>
-    <tr><td><code>import FILE</code></td><td>Import a bundle zip; rejects zip-slip paths, verifies the seal.</td></tr>
+    <tr><td><code>import FILE</code></td><td>Import a bundle zip; rejects zip-slip paths, verifies the seal in staging before replacing your bundle — a tampered archive never clobbers it.</td></tr>
     <tr><td><code>verify</code></td><td>Recompute the manifest hash chain.</td></tr>
     <tr><td><code>conformance</code></td><td>Run the open-spec self-check (9 checks).</td></tr>
     <tr><td><code>status</code></td><td>Bundle summary: identity, skills, MCP servers, seal.</td></tr>
@@ -86,7 +86,7 @@ agentcarry doctor                 # drift + secrets + seal</pre>
 
 <footer><div class="wrap">
   <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="24" height="24">agentcarry</a>
-  <span>v0.1.0 · MIT © Bilal Junaid Jiwani</span>
+  <span>v0.1.1 · MIT © Bilal Junaid Jiwani</span>
   <a href="./">Home</a>
   <a href="https://github.com/Bilal-Junaid-Jiwani/agentcarry">GitHub</a>
   <a href="https://pypi.org/project/agentcarry/">PyPI</a>

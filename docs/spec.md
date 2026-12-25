@@ -54,8 +54,10 @@ Permissions render as three labelled lists: **Never**, **Ask first**,
 ## Transport
 
 Export is a zip of the bundle directory (paths relative to the bundle root).
-Import MUST reject entries escaping the bundle root (zip-slip) and MUST
-verify the seal after extraction.
+Import MUST reject entries escaping the bundle root (zip-slip, including
+sibling-prefix paths), duplicate entries and symlink entries. It MUST
+verify the seal in a staging directory before replacing any existing
+bundle, so a tampered archive never clobbers a good one.
 
 ## Versioning
 
