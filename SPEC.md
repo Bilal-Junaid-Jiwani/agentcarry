@@ -46,7 +46,7 @@ preserving content outside the block:
 | Cursor | `.cursor/rules/agentcarry.mdc` (`alwaysApply: true`) | `.cursor/mcp.json` | `.agents/skills/` |
 | Gemini CLI | `GEMINI.md` | `.gemini/settings.json` (`httpUrl` for remote) | `.agents/skills/` |
 | Copilot | `.github/copilot-instructions.md` | `.vscode/mcp.json` (`servers`) | `.agents/skills/` |
-| OpenCode | `AGENTS.md` | — | `.agents/skills/` |
+| OpenCode | `AGENTS.md` | `opencode.json` (`mcp.servers`; legacy flat `mcp.<name>` preserved) | `.agents/skills/` |
 
 Permissions render as three labelled lists: **Never**, **Ask first**,
 **Allowed**. MCP merges must not delete servers the tool did not write.

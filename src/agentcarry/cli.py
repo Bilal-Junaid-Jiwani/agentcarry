@@ -20,7 +20,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 SPEC_VERSION = "0.1"
 BEGIN = "<!-- agentcarry:begin (managed — edit .agentcarry/ instead) -->"
 END = "<!-- agentcarry:end -->"
@@ -248,8 +248,77 @@ def _merge_json(path: Path, key: str, servers: dict) -> None:
     _write_json(path, data)
 
 
+_ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def _opencode_env_ref(value):
+    """Canonical ``${VAR}`` references become OpenCode ``{env:VAR}``."""
+    if isinstance(value, str):
+        return _ENV_REF.sub(r"{env:\1}", value)
+    return value
+
+
+def _opencode_server(cfg: dict) -> dict | None:
+    if cfg.get("url"):
+        server = {"type": "remote", "url": cfg["url"]}
+        headers = cfg.get("headers")
+        if isinstance(headers, dict) and headers:
+            server["headers"] = {k: _opencode_env_ref(v) for k, v in headers.items()}
+        return server
+    if cfg.get("command"):
+        args = cfg.get("args") if isinstance(cfg.get("args"), list) else []
+        server = {"type": "local", "command": [cfg["command"], *args]}
+        env = cfg.get("env")
+        if isinstance(env, dict) and env:
+            server["environment"] = {k: _opencode_env_ref(v) for k, v in env.items()}
+        if cfg.get("cwd"):
+            server["cwd"] = cfg["cwd"]
+        return server
+    return None
+
+
+def _sync_opencode_mcp(target: Path, servers: dict) -> str:
+    path = target / "opencode.json"
+    if not path.exists() and (target / "opencode.jsonc").exists():
+        # Never shadow a hand-written JSONC config with a second file;
+        # merging comments safely is out of scope, so say so.
+        return "opencode.jsonc (skipped — merge MCP servers manually)"
+    data = _read_json(path, {})
+    if not isinstance(data, dict):
+        data = {}
+    if not path.exists():
+        data.setdefault("$schema", "https://opencode.ai/config.json")
+    mcp = data.get("mcp") if isinstance(data.get("mcp"), dict) else {}
+    translated = {}
+    for name, cfg in servers.items():
+        if isinstance(cfg, dict):
+            server = _opencode_server(cfg)
+            if server is not None:
+                translated[name] = server
+    if isinstance(mcp.get("servers"), dict) or not mcp:
+        # Current OpenCode shape: servers nested under mcp.servers.
+        merged = dict(mcp.get("servers", {}))
+        merged.update(translated)
+        mcp["servers"] = merged
+    else:
+        # Legacy flat shape (mcp.<name>): keep the file's own layout
+        # instead of migrating it under the user's feet.
+        mcp.update(translated)
+    data["mcp"] = mcp
+    _write_json(path, data)
+    return "opencode.json"
+
+
+def _toml_key(name: str) -> str:
+    return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else json.dumps(name)
+
+
 def sync_mcp(root: Path, target: Path, harnesses: list[str]) -> list[str]:
-    servers = _read_json(root / "mcp.json", {}).get("mcpServers", {})
+    mcp = _read_json(root / "mcp.json", {})
+    servers = mcp.get("mcpServers", {}) if isinstance(mcp, dict) else {}
+    if not isinstance(servers, dict) or not servers:
+        return []
+    servers = {k: v for k, v in servers.items() if isinstance(v, dict)}
     if not servers:
         return []
     done = []
@@ -268,16 +337,42 @@ def sync_mcp(root: Path, target: Path, harnesses: list[str]) -> list[str]:
             gem[name] = cfg
         _merge_json(target / ".gemini" / "settings.json", "mcpServers", gem)
         done.append(".gemini/settings.json")
+    if "opencode" in harnesses:
+        done.append(_sync_opencode_mcp(target, servers))
     if "codex" in harnesses:
         lines = ["# agentcarry:begin (managed MCP servers)"]
         for name, cfg in sorted(servers.items()):
-            lines.append(f"[mcp_servers.{name}]")
+            key = _toml_key(name)
+            lines.append(f"[mcp_servers.{key}]")
             if cfg.get("command"):
                 lines.append(f'command = {json.dumps(cfg["command"])}')
-            if cfg.get("args"):
+            if isinstance(cfg.get("args"), list) and cfg["args"]:
                 lines.append(f'args = {json.dumps(cfg["args"])}')
             if cfg.get("url"):
                 lines.append(f'url = {json.dumps(cfg["url"])}')
+            headers = cfg.get("headers")
+            if isinstance(headers, dict) and headers:
+                lines.append("http_headers = { " + ", ".join(
+                    f"{json.dumps(k)} = {json.dumps(str(v))}"
+                    for k, v in sorted(headers.items())) + " }")
+            env = cfg.get("env")
+            if isinstance(env, dict) and env:
+                # ``${VAR}`` references pass through via env_vars so no
+                # secret value is ever written; literals go in the
+                # env table.
+                passthrough, literal = [], {}
+                for var, value in env.items():
+                    match = _ENV_REF.fullmatch(value) if isinstance(value, str) else None
+                    if match:
+                        passthrough.append(match.group(1))
+                    else:
+                        literal[var] = str(value)
+                if passthrough:
+                    lines.append(f"env_vars = {json.dumps(passthrough)}")
+                if literal:
+                    lines.append(f"[mcp_servers.{key}.env]")
+                    for var in sorted(literal):
+                        lines.append(f"{_toml_key(var)} = {json.dumps(literal[var])}")
             lines.append("")
         lines.append("# agentcarry:end")
         path = target / ".codex" / "config.toml"
@@ -328,7 +423,7 @@ def cmd_sync(args) -> int:
         action = apply_managed_block(target / rel, block, fm)
         print(f"{HARNESSES[name]['label']:<12} {rel} ({action})")
     for rel in sync_mcp(root, target, harnesses):
-        print(f"{'MCP':<12} {rel} (merged)")
+        print(f"{'MCP':<12} {rel}" + ("" if rel.endswith(")") else " (merged)"))
     for rel in sync_skills(root, target, harnesses):
         print(f"{'Skills':<12} {rel} (copied)")
     write_manifest(root)

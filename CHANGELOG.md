@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.0] - 2026-12-26
+- Added: OpenCode MCP sync. `sync` now writes `opencode.json`
+  (`mcp.servers`, local/remote `type`, command arrays, `environment`,
+  `headers`), rewriting canonical `${VAR}` references to OpenCode's
+  `{env:VAR}`. Existing keys and servers are preserved, a legacy flat
+  `mcp.<name>` layout is kept as-is, and a JSONC-only config is never
+  shadowed by a new `opencode.json`. OpenCode was previously the only
+  harness whose MCP config was not carried at all.
+- Fixed: Codex MCP sync no longer drops `env` and `headers` —
+  `${VAR}` references pass through via `env_vars` (no secret values
+  written), literals go in `[mcp_servers.<name>.env]`, headers become
+  `http_headers`, and server names that are not bare TOML keys are
+  quoted instead of producing invalid nested tables.
+- Tests: 16 → 19 (OpenCode translation + preservation, legacy flat
+  shape + JSONC skip, Codex env/headers/quoted name).
+
 ## [0.1.1] - 2026-12-25
 - Fixed: `import` now extracts to a staging directory and verifies the
   seal there before replacing the existing bundle. Previously a tampered

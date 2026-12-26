@@ -70,6 +70,72 @@ class CarryTest(unittest.TestCase):
         self.assertIn("[mcp_servers.docs]", toml)
         self.assertIn('command = "npx"', toml)
 
+    def test_opencode_mcp_translation(self):
+        (self.bundle / "mcp.json").write_text(json.dumps({"mcpServers": {
+            "docs": {"command": "npx", "args": ["-y", "docs-mcp"],
+                     "env": {"API_KEY": "${DOCS_API_KEY}", "MODE": "fast"}},
+            "remote": {"url": "https://example.com/mcp",
+                       "headers": {"Authorization": "Bearer ${REMOTE_TOKEN}"}},
+        }}))
+        # Existing config: unrelated keys and servers must survive.
+        (self.root / "opencode.json").write_text(json.dumps({
+            "theme": "dark",
+            "mcp": {"servers": {"mine": {"type": "local", "command": ["mine"]}}},
+        }))
+        self.run_cli("sync", "--target", str(self.root), "--harness", "opencode")
+        data = json.loads((self.root / "opencode.json").read_text())
+        self.assertEqual(data["theme"], "dark")
+        servers = data["mcp"]["servers"]
+        self.assertIn("mine", servers)
+        self.assertEqual(servers["docs"]["type"], "local")
+        self.assertEqual(servers["docs"]["command"], ["npx", "-y", "docs-mcp"])
+        self.assertEqual(servers["docs"]["environment"]["API_KEY"], "{env:DOCS_API_KEY}")
+        self.assertEqual(servers["docs"]["environment"]["MODE"], "fast")
+        self.assertEqual(servers["remote"]["type"], "remote")
+        self.assertEqual(servers["remote"]["headers"]["Authorization"],
+                         "Bearer {env:REMOTE_TOKEN}")
+
+    def test_opencode_mcp_legacy_flat_shape_and_jsonc_skip(self):
+        (self.bundle / "mcp.json").write_text(json.dumps({"mcpServers": {
+            "docs": {"command": "npx", "args": ["-y", "docs-mcp"]},
+        }}))
+        (self.root / "opencode.json").write_text(json.dumps({
+            "mcp": {"mine": {"type": "local", "command": ["mine"]}},
+        }))
+        self.run_cli("sync", "--target", str(self.root), "--harness", "opencode")
+        data = json.loads((self.root / "opencode.json").read_text())
+        self.assertIn("mine", data["mcp"])
+        self.assertEqual(data["mcp"]["docs"]["command"], ["npx", "-y", "docs-mcp"])
+        self.assertNotIn("servers", data["mcp"])
+        # A JSONC-only config is never shadowed by a new opencode.json.
+        (self.root / "opencode.json").unlink()
+        (self.root / "opencode.jsonc").write_text("{ // mine\n}\n")
+        self.run_cli("sync", "--target", str(self.root), "--harness", "opencode")
+        self.assertFalse((self.root / "opencode.json").exists())
+
+    def test_codex_mcp_env_headers_and_quoted_name(self):
+        (self.bundle / "mcp.json").write_text(json.dumps({"mcpServers": {
+            "my.docs": {"command": "npx", "args": ["-y", "docs-mcp"],
+                        "env": {"API_KEY": "${DOCS_API_KEY}", "MODE": "fast"}},
+            "remote": {"url": "https://example.com/mcp",
+                       "headers": {"Authorization": "Bearer ${REMOTE_TOKEN}"}},
+        }}))
+        self.run_cli("sync", "--target", str(self.root), "--harness", "codex")
+        toml = (self.root / ".codex/config.toml").read_text()
+        self.assertIn('[mcp_servers."my.docs"]', toml)
+        self.assertIn('env_vars = ["DOCS_API_KEY"]', toml)
+        self.assertIn('[mcp_servers."my.docs".env]', toml)
+        self.assertIn('MODE = "fast"', toml)
+        self.assertNotIn("${DOCS_API_KEY}", toml)
+        self.assertIn('http_headers = { "Authorization" = "Bearer ${REMOTE_TOKEN}" }', toml)
+        if sys.version_info >= (3, 11):
+            import tomllib
+            parsed = tomllib.loads(toml)
+            self.assertEqual(parsed["mcp_servers"]["my.docs"]["env"]["MODE"], "fast")
+            self.assertEqual(
+                parsed["mcp_servers"]["remote"]["http_headers"]["Authorization"],
+                "Bearer ${REMOTE_TOKEN}")
+
     def test_skills_copied(self):
         skill = self.bundle / "skills" / "demo-skill"
         skill.mkdir(parents=True)
