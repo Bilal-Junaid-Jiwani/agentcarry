@@ -20,7 +20,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 SPEC_VERSION = "0.1"
 BEGIN = "<!-- agentcarry:begin (managed — edit .agentcarry/ instead) -->"
 END = "<!-- agentcarry:end -->"
@@ -309,6 +309,28 @@ def _sync_opencode_mcp(target: Path, servers: dict) -> str:
     return "opencode.json"
 
 
+def _env_prefixed(value):
+    """Canonical ``${VAR}`` references become ``${env:VAR}`` (Cursor,
+    VS Code). Already-prefixed and ``${VAR:-default}`` forms are left
+    untouched — neither harness documents defaults."""
+    if isinstance(value, str):
+        return _ENV_REF.sub(r"${env:\1}", value)
+    if isinstance(value, list):
+        return [_env_prefixed(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _env_prefixed(v) for k, v in value.items()}
+    return value
+
+
+def _copilot_server(cfg: dict) -> dict:
+    server = _env_prefixed(dict(cfg))
+    if cfg.get("url"):
+        if server.get("type") not in ("http", "sse"):
+            server["type"] = "http"
+    elif cfg.get("command"):
+        server.setdefault("type", "stdio")
+    return server
+
 def _toml_key(name: str) -> str:
     return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else json.dumps(name)
 
@@ -325,9 +347,17 @@ def sync_mcp(root: Path, target: Path, harnesses: list[str]) -> list[str]:
     if "claude" in harnesses:
         _merge_json(target / ".mcp.json", "mcpServers", servers); done.append(".mcp.json")
     if "cursor" in harnesses:
-        _merge_json(target / ".cursor" / "mcp.json", "mcpServers", servers); done.append(".cursor/mcp.json")
+        # Cursor interpolates ${env:VAR}, not the canonical ${VAR};
+        # a verbatim copy would send the literal text as the value.
+        _merge_json(target / ".cursor" / "mcp.json", "mcpServers",
+                    {k: _env_prefixed(v) for k, v in servers.items()})
+        done.append(".cursor/mcp.json")
     if "copilot" in harnesses:
-        _merge_json(target / ".vscode" / "mcp.json", "servers", servers); done.append(".vscode/mcp.json")
+        # VS Code's .vscode/mcp.json also uses ${env:VAR}, and every
+        # entry needs an explicit transport type.
+        _merge_json(target / ".vscode" / "mcp.json", "servers",
+                    {k: _copilot_server(v) for k, v in servers.items()})
+        done.append(".vscode/mcp.json")
     if "gemini" in harnesses:
         gem = {}
         for name, cfg in servers.items():

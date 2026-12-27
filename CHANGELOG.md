@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.1] - 2026-12-27
+- Fixed: Cursor and Copilot MCP sync now rewrite canonical `${VAR}`
+  references to `${env:VAR}` — the only form Cursor and VS Code
+  interpolate. Previously the canonical form was copied verbatim, so
+  env values and auth headers reached those harnesses as the literal
+  text `${VAR}` instead of the secret. Rewriting covers `command`,
+  `args`, `env`, `url` and `headers`; existing servers in the target
+  file are preserved.
+- Fixed: Copilot (`.vscode/mcp.json`) entries now carry an explicit
+  transport `type` (`stdio` for commands, `http` for URLs; an explicit
+  `sse`/`http` in the bundle is kept), which VS Code requires.
+- Tests: 19 → 21 (Cursor env-prefixing + preservation, Copilot
+  type + env-prefixing).
+
 ## [0.2.0] - 2026-12-26
 - Added: OpenCode MCP sync. `sync` now writes `opencode.json`
   (`mcp.servers`, local/remote `type`, command arrays, `environment`,

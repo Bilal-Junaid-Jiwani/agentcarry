@@ -211,6 +211,40 @@ class CarryTest(unittest.TestCase):
         good, _ = verify_bundle(self.bundle)
         self.assertTrue(good)
 
+    def test_cursor_mcp_env_refs_prefixed(self):
+        (self.bundle / "mcp.json").write_text(json.dumps({"mcpServers": {
+            "api": {"command": "npx", "args": ["-y", "api-mcp", "${API_HOST}"],
+                    "env": {"API_KEY": "${API_KEY}", "PLAIN": "x"}},
+            "remote": {"url": "https://example.com/mcp",
+                       "headers": {"Authorization": "Bearer ${API_KEY}"}}}}))
+        (self.root / ".cursor").mkdir()
+        (self.root / ".cursor" / "mcp.json").write_text(json.dumps(
+            {"mcpServers": {"mine": {"command": "mine"}}}))
+        self.assertEqual(self.run_cli("sync", "--target", str(self.root),
+                                      "--harness", "cursor"), 0)
+        servers = json.loads((self.root / ".cursor" / "mcp.json").read_text())["mcpServers"]
+        self.assertEqual(servers["api"]["env"]["API_KEY"], "${env:API_KEY}")
+        self.assertEqual(servers["api"]["args"][2], "${env:API_HOST}")
+        self.assertEqual(servers["remote"]["headers"]["Authorization"],
+                         "Bearer ${env:API_KEY}")
+        self.assertIn("mine", servers)  # existing servers preserved
+
+    def test_copilot_mcp_type_and_env_refs(self):
+        (self.bundle / "mcp.json").write_text(json.dumps({"mcpServers": {
+            "local": {"command": "npx", "env": {"TOKEN": "${TOKEN}"}},
+            "remote": {"url": "https://example.com/mcp",
+                       "headers": {"Authorization": "Bearer ${TOKEN}"}},
+            "legacy": {"type": "sse", "url": "https://example.com/sse"}}}))
+        self.assertEqual(self.run_cli("sync", "--target", str(self.root),
+                                      "--harness", "copilot"), 0)
+        servers = json.loads((self.root / ".vscode" / "mcp.json").read_text())["servers"]
+        self.assertEqual(servers["local"]["type"], "stdio")
+        self.assertEqual(servers["local"]["env"]["TOKEN"], "${env:TOKEN}")
+        self.assertEqual(servers["remote"]["type"], "http")
+        self.assertEqual(servers["remote"]["headers"]["Authorization"],
+                         "Bearer ${env:TOKEN}")
+        self.assertEqual(servers["legacy"]["type"], "sse")  # explicit type kept
+
     def test_doctor_detects_drift_and_secrets(self):
         self.run_cli("sync", "--target", str(self.root))
         self.assertEqual(self.run_cli("doctor", "--target", str(self.root)), 0)
