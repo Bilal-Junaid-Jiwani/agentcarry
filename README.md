@@ -84,7 +84,10 @@ Cursor and Copilot get `${VAR}` rewritten to their `${env:VAR}` form,
 and `opencode.json` (`mcp.servers`, local/remote `type`, command arrays,
 `environment`, and `${VAR}` rewritten to OpenCode's `{env:VAR}`). An existing
 legacy flat `mcp.<name>` OpenCode layout is kept as-is, and a JSONC-only
-OpenCode config is never shadowed. Skills in
+OpenCode config is never shadowed. An existing MCP config that is not
+plain JSON (comments or trailing commas, common in VS Code's
+`.vscode/mcp.json`) is never overwritten — sync leaves it untouched and
+reports it as skipped so you can merge by hand. Skills in
 `.agentcarry/skills/` are copied to `.claude/skills/` and `.agents/skills/`.
 
 ## The bundle

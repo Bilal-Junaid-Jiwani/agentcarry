@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.2] - 2026-12-28
+- Fixed: MCP sync no longer clobbers an existing config it cannot
+  parse. VS Code's `.vscode/mcp.json` (and Cursor/Gemini/OpenCode
+  configs) commonly contain comments or trailing commas (JSONC);
+  previously such a file failed the JSON parse, was treated as empty,
+  and got overwritten — deleting every hand-written server in it.
+  Now an unparseable file, a non-object document, or a non-object
+  servers value is left byte-identical and sync reports it as
+  `skipped — existing file is not plain JSON; merge MCP servers
+  manually`. Parseable configs in the same run still merge normally.
+- Tests: 21 → 23 (JSONC `.vscode`/`.cursor` configs preserved,
+  non-object `servers` + commented `opencode.json` preserved).
+
 ## [0.2.1] - 2026-12-27
 - Fixed: Cursor and Copilot MCP sync now rewrite canonical `${VAR}`
   references to `${env:VAR}` — the only form Cursor and VS Code

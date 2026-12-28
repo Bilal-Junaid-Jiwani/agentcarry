@@ -20,7 +20,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 SPEC_VERSION = "0.1"
 BEGIN = "<!-- agentcarry:begin (managed — edit .agentcarry/ instead) -->"
 END = "<!-- agentcarry:end -->"
@@ -238,14 +238,33 @@ def apply_managed_block(path: Path, block: str, frontmatter: str = "") -> str:
     return action
 
 
-def _merge_json(path: Path, key: str, servers: dict) -> None:
-    data = _read_json(path, {})
-    if not isinstance(data, dict):
+def _merge_json(path: Path, key: str, servers: dict) -> bool:
+    """Merge ``servers`` under ``key``; return False (file untouched)
+    when an existing file cannot be merged safely.
+
+    Several harnesses accept JSONC (comments, trailing commas) in
+    these files — VS Code's ``.vscode/mcp.json`` especially. Such a
+    file does not parse as plain JSON, and replacing it with a fresh
+    object would delete every hand-written server in it, so it is
+    left exactly as-is and the caller reports the skip. The same
+    applies when the file parses but is not an object, or ``key``
+    already holds a non-object value."""
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return False
+        if not isinstance(data, dict):
+            return False
+        if key in data and not isinstance(data[key], dict):
+            return False
+    else:
         data = {}
-    merged = dict(data.get(key, {})) if isinstance(data.get(key), dict) else {}
+    merged = dict(data.get(key, {}))
     merged.update(servers)
     data[key] = merged
     _write_json(path, data)
+    return True
 
 
 _ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -283,10 +302,20 @@ def _sync_opencode_mcp(target: Path, servers: dict) -> str:
         # Never shadow a hand-written JSONC config with a second file;
         # merging comments safely is out of scope, so say so.
         return "opencode.jsonc (skipped — merge MCP servers manually)"
-    data = _read_json(path, {})
-    if not isinstance(data, dict):
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            data = None
+        if not isinstance(data, dict) or (
+                "mcp" in data and not isinstance(data["mcp"], dict)):
+            # Same rule as _merge_json: never replace a config we
+            # cannot parse (comments/trailing commas) or whose mcp
+            # value is not an object — that would delete the user's
+            # own settings and servers.
+            return "opencode.json (skipped — existing file is not plain JSON; merge MCP servers manually)"
+    else:
         data = {}
-    if not path.exists():
         data.setdefault("$schema", "https://opencode.ai/config.json")
     mcp = data.get("mcp") if isinstance(data.get("mcp"), dict) else {}
     translated = {}
@@ -344,20 +373,26 @@ def sync_mcp(root: Path, target: Path, harnesses: list[str]) -> list[str]:
     if not servers:
         return []
     done = []
+
+    def merged(rel: str, path: Path, key: str, translated: dict) -> None:
+        if _merge_json(path, key, translated):
+            done.append(rel)
+        else:
+            done.append(f"{rel} (skipped — existing file is not plain JSON; "
+                        "merge MCP servers manually)")
+
     if "claude" in harnesses:
-        _merge_json(target / ".mcp.json", "mcpServers", servers); done.append(".mcp.json")
+        merged(".mcp.json", target / ".mcp.json", "mcpServers", servers)
     if "cursor" in harnesses:
         # Cursor interpolates ${env:VAR}, not the canonical ${VAR};
         # a verbatim copy would send the literal text as the value.
-        _merge_json(target / ".cursor" / "mcp.json", "mcpServers",
-                    {k: _env_prefixed(v) for k, v in servers.items()})
-        done.append(".cursor/mcp.json")
+        merged(".cursor/mcp.json", target / ".cursor" / "mcp.json", "mcpServers",
+               {k: _env_prefixed(v) for k, v in servers.items()})
     if "copilot" in harnesses:
         # VS Code's .vscode/mcp.json also uses ${env:VAR}, and every
         # entry needs an explicit transport type.
-        _merge_json(target / ".vscode" / "mcp.json", "servers",
-                    {k: _copilot_server(v) for k, v in servers.items()})
-        done.append(".vscode/mcp.json")
+        merged(".vscode/mcp.json", target / ".vscode" / "mcp.json", "servers",
+               {k: _copilot_server(v) for k, v in servers.items()})
     if "gemini" in harnesses:
         gem = {}
         for name, cfg in servers.items():
@@ -365,8 +400,8 @@ def sync_mcp(root: Path, target: Path, harnesses: list[str]) -> list[str]:
             if "url" in cfg and "httpUrl" not in cfg:
                 cfg["httpUrl"] = cfg.pop("url")
             gem[name] = cfg
-        _merge_json(target / ".gemini" / "settings.json", "mcpServers", gem)
-        done.append(".gemini/settings.json")
+        merged(".gemini/settings.json", target / ".gemini" / "settings.json",
+               "mcpServers", gem)
     if "opencode" in harnesses:
         done.append(_sync_opencode_mcp(target, servers))
     if "codex" in harnesses:

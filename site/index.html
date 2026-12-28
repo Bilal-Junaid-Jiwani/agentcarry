@@ -25,7 +25,7 @@
 </div></nav>
 
 <header class="hero"><div class="wrap">
-  <span class="badge"><b>v0.2.1</b> · open spec · MIT · zero dependencies</span>
+  <span class="badge"><b>v0.2.2</b> · open spec · MIT · zero dependencies</span>
   <h1>One bundle.<br>Every <span class="accent">agent.</span></h1>
   <p class="sub">Identity, memory, skills, rules, MCP config and permissions in one
   plain-file bundle — compiled into Claude Code, Codex, Cursor, Gemini CLI,
@@ -110,7 +110,9 @@ Copilot      .github/copilot-instructions.md (created)
   <details><summary>Will sync overwrite my CLAUDE.md?</summary>
     <p>No. It writes inside <code>&lt;!-- agentcarry:begin --&gt;</code> …
     <code>&lt;!-- agentcarry:end --&gt;</code> markers and preserves everything
-    outside them. MCP merges keep servers agentcarry didn't write.</p></details>
+    outside them. MCP merges keep servers agentcarry didn't write, and a
+    config with comments (JSONC) is never overwritten — sync skips it and
+    says so.</p></details>
   <details><summary>How do I move to a new machine?</summary>
     <p><code>agentcarry export</code> zips the sealed bundle;
     <code>agentcarry import bundle.zip</code> verifies the seal on arrival,
@@ -121,7 +123,7 @@ Copilot      .github/copilot-instructions.md (created)
 
 <footer><div class="wrap">
   <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="24" height="24">agentcarry</a>
-  <span>v0.2.1 · MIT © Bilal Junaid Jiwani</span>
+  <span>v0.2.2 · MIT © Bilal Junaid Jiwani</span>
   <a href="docs.html">Docs</a>
   <a href="https://github.com/Bilal-Junaid-Jiwani/agentcarry">GitHub</a>
   <a href="https://pypi.org/project/agentcarry/">PyPI</a>

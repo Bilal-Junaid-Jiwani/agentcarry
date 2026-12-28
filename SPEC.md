@@ -50,6 +50,9 @@ preserving content outside the block:
 
 Permissions render as three labelled lists: **Never**, **Ask first**,
 **Allowed**. MCP merges must not delete servers the tool did not write.
+An existing MCP config that does not parse as plain JSON (e.g. JSONC
+comments) MUST be left untouched and reported as skipped, never
+replaced.
 
 ## Transport
 

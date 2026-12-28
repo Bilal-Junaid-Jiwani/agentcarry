@@ -245,6 +245,40 @@ class CarryTest(unittest.TestCase):
                          "Bearer ${env:TOKEN}")
         self.assertEqual(servers["legacy"]["type"], "sse")  # explicit type kept
 
+    def test_mcp_merge_never_clobbers_jsonc_config(self):
+        # VS Code/Cursor accept comments and trailing commas in their
+        # MCP files; such a file must be left byte-identical, not
+        # replaced by a fresh object that drops hand-written servers.
+        (self.bundle / "mcp.json").write_text(json.dumps({"mcpServers": {
+            "docs": {"command": "npx", "args": ["-y", "docs-mcp"]}}}))
+        (self.root / ".vscode").mkdir()
+        vscode = ('{\n  // my servers\n  "servers": '
+                  '{"mine": {"type": "stdio", "command": "mine"}},\n}\n')
+        (self.root / ".vscode" / "mcp.json").write_text(vscode)
+        (self.root / ".cursor").mkdir()
+        cursor = '{"mcpServers": {"mine": {"command": "mine"},}}\n'
+        (self.root / ".cursor" / "mcp.json").write_text(cursor)
+        self.assertEqual(self.run_cli("sync", "--target", str(self.root)), 0)
+        self.assertEqual((self.root / ".vscode" / "mcp.json").read_text(), vscode)
+        self.assertEqual((self.root / ".cursor" / "mcp.json").read_text(), cursor)
+        # Parseable files in the same run still merge normally.
+        self.assertIn("docs", json.loads(
+            (self.root / ".mcp.json").read_text())["mcpServers"])
+
+    def test_mcp_merge_skips_non_object_shapes(self):
+        (self.bundle / "mcp.json").write_text(json.dumps({"mcpServers": {
+            "docs": {"command": "npx", "args": ["-y", "docs-mcp"]}}}))
+        # servers key holds a list, not an object: preserve, don't drop.
+        (self.root / ".vscode").mkdir()
+        vscode = json.dumps({"servers": ["mine"]})
+        (self.root / ".vscode" / "mcp.json").write_text(vscode)
+        # opencode.json with comments: same no-clobber rule.
+        opencode = '{ // theme\n  "theme": "dark",\n}\n'
+        (self.root / "opencode.json").write_text(opencode)
+        self.assertEqual(self.run_cli("sync", "--target", str(self.root)), 0)
+        self.assertEqual((self.root / ".vscode" / "mcp.json").read_text(), vscode)
+        self.assertEqual((self.root / "opencode.json").read_text(), opencode)
+
     def test_doctor_detects_drift_and_secrets(self):
         self.run_cli("sync", "--target", str(self.root))
         self.assertEqual(self.run_cli("doctor", "--target", str(self.root)), 0)
