@@ -23,7 +23,7 @@
 </div></nav>
 
 <main class="doc"><div class="wrap" style="padding-top:56px;padding-bottom:72px">
-  <span class="badge"><b>v0.2.1</b> · CLI reference</span>
+  <span class="badge"><b>v0.2.2</b> · CLI reference</span>
   <h1 style="font-size:44px">Docs</h1>
   <p class="sub">Install, create a bundle, adopt what you already have, sync everywhere.</p>
 
@@ -67,7 +67,8 @@ agentcarry doctor                 # drift + secrets + seal</pre>
   <p>Instruction files get a managed block between
   <code>&lt;!-- agentcarry:begin --&gt;</code> and <code>&lt;!-- agentcarry:end --&gt;</code>.
   Content outside the markers is never touched. MCP merges preserve servers
-  agentcarry didn't write.</p>
+  agentcarry didn't write, and an existing MCP config that isn't plain JSON
+  (comments, trailing commas) is left untouched and reported as skipped.</p>
 
   <h2>Permissions</h2>
   <pre>{
@@ -86,7 +87,7 @@ agentcarry doctor                 # drift + secrets + seal</pre>
 
 <footer><div class="wrap">
   <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="24" height="24">agentcarry</a>
-  <span>v0.2.1 · MIT © Bilal Junaid Jiwani</span>
+  <span>v0.2.2 · MIT © Bilal Junaid Jiwani</span>
   <a href="./">Home</a>
   <a href="https://github.com/Bilal-Junaid-Jiwani/agentcarry">GitHub</a>
   <a href="https://pypi.org/project/agentcarry/">PyPI</a>
