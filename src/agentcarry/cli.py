@@ -20,7 +20,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 SPEC_VERSION = "0.1"
 BEGIN = "<!-- agentcarry:begin (managed — edit .agentcarry/ instead) -->"
 END = "<!-- agentcarry:end -->"
@@ -224,9 +224,15 @@ def apply_managed_block(path: Path, block: str, frontmatter: str = "") -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         text = path.read_text(encoding="utf-8", errors="replace")
-        if BEGIN in text and END in text:
-            new = re.sub(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?",
-                         block, text, flags=re.S)
+        pattern = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?",
+                             flags=re.S)
+        if pattern.search(text):
+            # The block is user content (memory/rules): pass it via a
+            # function so backslash sequences in it (Windows paths,
+            # regex backreferences like \1 or \g<0>) are inserted
+            # literally instead of being parsed as replacement escapes,
+            # which crashed re-sync or silently rewrote the text.
+            new = pattern.sub(lambda _m: block, text)
             action = "updated"
         else:
             new = text.rstrip() + "\n\n" + block

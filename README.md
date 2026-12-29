@@ -57,6 +57,8 @@ sync complete — same memory, rules and permissions in every agent
 - **No clobbering** — sync writes inside managed blocks
   (`<!-- agentcarry:begin --> … <!-- agentcarry:end -->`). Your hand-written
   content outside the markers is preserved, and re-sync replaces, never duplicates.
+  Block content is inserted literally — backslashes in your memory (Windows
+  paths, regex backreferences) survive re-sync untouched.
 - **Secret-safe** — `doctor` scans the bundle for API keys, tokens and private
   keys before you carry it to another machine. Env-var references only.
 - **Plain files, zero dependencies** — Markdown + JSON, Python ≥3.10 stdlib

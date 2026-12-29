@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.3] - 2026-12-29
+- Fixed: re-sync no longer crashes (or silently rewrites text) when
+  `memory.md` / `rules.md` contain backslash sequences — Windows
+  paths (`C:\Users\…`), regex backreferences (`\1`, `\g<0>`). The
+  managed block was passed to `re.sub` as the replacement string, so
+  user content was parsed as replacement escapes: `bad escape \U`
+  and `invalid group reference` errors on every sync after the
+  first. The block is now inserted literally.
+- Fixed: a stray `agentcarry:end` marker appearing before the begin
+  marker no longer makes sync report "updated" while writing
+  nothing; a real managed block is appended instead.
+- Tests: 23 → 25 (backslash content survives re-sync + doctor,
+  stray end-marker append).
+
 ## [0.2.2] - 2026-12-28
 - Fixed: MCP sync no longer clobbers an existing config it cannot
   parse. VS Code's `.vscode/mcp.json` (and Cursor/Gemini/OpenCode

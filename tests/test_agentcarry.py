@@ -55,6 +55,35 @@ class CarryTest(unittest.TestCase):
         self.run_cli("sync", "--target", str(self.root), "--harness", "claude")
         self.assertEqual((self.root / "CLAUDE.md").read_text().count("agentcarry:begin"), 1)
 
+    def test_resync_preserves_backslash_content(self):
+        # Memory/rules are user content: Windows paths and regex
+        # backreferences must survive re-sync literally. Passing the
+        # block as a re.sub replacement string parsed them as escapes
+        # and crashed (bad escape \\U / invalid group reference).
+        tricky = r"- repo at C:\Users\bilal\proj, regex \1 and \g<0>"
+        (self.bundle / "memory.md").write_text("# Memory\n\n" + tricky + "\n")
+        self.assertEqual(self.run_cli("sync", "--target", str(self.root),
+                                      "--harness", "claude"), 0)
+        # Second sync takes the managed-block update path.
+        self.assertEqual(self.run_cli("sync", "--target", str(self.root),
+                                      "--harness", "claude"), 0)
+        text = (self.root / "CLAUDE.md").read_text()
+        self.assertIn(tricky, text)
+        self.assertEqual(text.count("agentcarry:begin"), 1)
+        self.assertEqual(self.run_cli("doctor", "--target", str(self.root)), 0)
+
+    def test_sync_appends_when_end_marker_precedes_begin(self):
+        # A stray end marker before the begin marker is not a managed
+        # block; sync must append a real block, not report "updated"
+        # while writing nothing.
+        (self.root / "CLAUDE.md").write_text(
+            "# Mine\n\n<!-- agentcarry:end -->\n\n"
+            "<!-- agentcarry:begin (managed — edit .agentcarry/ instead) -->\n")
+        self.assertEqual(self.run_cli("sync", "--target", str(self.root),
+                                      "--harness", "claude"), 0)
+        text = (self.root / "CLAUDE.md").read_text()
+        self.assertIn("Never:** push directly to main", text)
+
     def test_mcp_translation(self):
         (self.bundle / "mcp.json").write_text(json.dumps({"mcpServers": {
             "docs": {"command": "npx", "args": ["-y", "docs-mcp"]},
