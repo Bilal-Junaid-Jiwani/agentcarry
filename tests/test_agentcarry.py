@@ -156,14 +156,46 @@ class CarryTest(unittest.TestCase):
         self.assertIn('[mcp_servers."my.docs".env]', toml)
         self.assertIn('MODE = "fast"', toml)
         self.assertNotIn("${DOCS_API_KEY}", toml)
-        self.assertIn('http_headers = { "Authorization" = "Bearer ${REMOTE_TOKEN}" }', toml)
+        # Codex never expands ${VAR} in http_headers (static values),
+        # so a Bearer reference must become bearer_token_env_var —
+        # otherwise the literal text is sent as the credential.
+        self.assertNotIn("${REMOTE_TOKEN}", toml)
+        self.assertIn('bearer_token_env_var = "REMOTE_TOKEN"', toml)
         if sys.version_info >= (3, 11):
             import tomllib
             parsed = tomllib.loads(toml)
             self.assertEqual(parsed["mcp_servers"]["my.docs"]["env"]["MODE"], "fast")
             self.assertEqual(
-                parsed["mcp_servers"]["remote"]["http_headers"]["Authorization"],
-                "Bearer ${REMOTE_TOKEN}")
+                parsed["mcp_servers"]["remote"]["bearer_token_env_var"],
+                "REMOTE_TOKEN")
+            self.assertNotIn("http_headers", parsed["mcp_servers"]["remote"])
+
+    def test_codex_mcp_env_headers_and_static_headers(self):
+        (self.bundle / "mcp.json").write_text(json.dumps({"mcpServers": {
+            "remote": {"url": "https://example.com/mcp", "headers": {
+                "X-Api-Key": "${API_KEY}",
+                "X-Client": "agentcarry",
+                "Authorization": "Bearer ${REMOTE_TOKEN}",
+            }},
+            "keyed": {"url": "https://example.com/keyed", "headers": {
+                "authorization": "bearer ${KEYED_TOKEN}",
+            }},
+        }}))
+        self.assertEqual(self.run_cli("sync", "--target", str(self.root),
+                                      "--harness", "codex"), 0)
+        toml = (self.root / ".codex/config.toml").read_text()
+        self.assertNotIn("${", toml)
+        self.assertIn('env_http_headers = { "X-Api-Key" = "API_KEY" }', toml)
+        self.assertIn('http_headers = { "X-Client" = "agentcarry" }', toml)
+        self.assertIn('bearer_token_env_var = "REMOTE_TOKEN"', toml)
+        # Header name and Bearer scheme are case-insensitive.
+        self.assertIn('bearer_token_env_var = "KEYED_TOKEN"', toml)
+        if sys.version_info >= (3, 11):
+            import tomllib
+            parsed = tomllib.loads(toml)
+            remote = parsed["mcp_servers"]["remote"]
+            self.assertEqual(remote["env_http_headers"], {"X-Api-Key": "API_KEY"})
+            self.assertEqual(remote["http_headers"], {"X-Client": "agentcarry"})
 
     def test_skills_copied(self):
         skill = self.bundle / "skills" / "demo-skill"

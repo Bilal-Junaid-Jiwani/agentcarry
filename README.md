@@ -81,7 +81,9 @@ sync complete — same memory, rules and permissions in every agent
 MCP config is translated per harness: `.mcp.json` (Claude), `.cursor/mcp.json`,
 `.vscode/mcp.json` (`servers` key + explicit `type`, Copilot), `.gemini/settings.json`
 (`httpUrl`), `.codex/config.toml` (`[mcp_servers.*]`, with `env`/`headers`
-carried — `${VAR}` references pass through via `env_vars`, never as values),
+carried — `${VAR}` references pass through via `env_vars`,
+`bearer_token_env_var` and `env_http_headers`, never as values, since
+Codex does not expand references inside static `http_headers`),
 Cursor and Copilot get `${VAR}` rewritten to their `${env:VAR}` form,
 and `opencode.json` (`mcp.servers`, local/remote `type`, command arrays,
 `environment`, and `${VAR}` rewritten to OpenCode's `{env:VAR}`). An existing

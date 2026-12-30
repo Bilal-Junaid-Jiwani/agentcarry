@@ -20,7 +20,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 SPEC_VERSION = "0.1"
 BEGIN = "<!-- agentcarry:begin (managed — edit .agentcarry/ instead) -->"
 END = "<!-- agentcarry:end -->"
@@ -423,9 +423,37 @@ def sync_mcp(root: Path, target: Path, harnesses: list[str]) -> list[str]:
                 lines.append(f'url = {json.dumps(cfg["url"])}')
             headers = cfg.get("headers")
             if isinstance(headers, dict) and headers:
-                lines.append("http_headers = { " + ", ".join(
-                    f"{json.dumps(k)} = {json.dumps(str(v))}"
-                    for k, v in sorted(headers.items())) + " }")
+                # Codex does not expand ${VAR} inside http_headers —
+                # those are static values, so a canonical
+                # "Authorization: Bearer ${TOKEN}" copied verbatim
+                # would send the literal text as the credential.
+                # Codex's native forms name the variable instead:
+                # bearer_token_env_var for a Bearer authorization,
+                # env_http_headers for a header whose whole value is
+                # one reference. Anything else stays a static header.
+                static, env_headers, bearer = {}, {}, None
+                for name_h, value_h in sorted(headers.items()):
+                    value = str(value_h).strip()
+                    match = re.fullmatch(
+                        r"(?i)bearer\s+\$\{([A-Za-z_][A-Za-z0-9_]*)\}", value)
+                    if name_h.lower() == "authorization" and match and bearer is None:
+                        bearer = match.group(1)
+                        continue
+                    match = _ENV_REF.fullmatch(value)
+                    if match:
+                        env_headers[name_h] = match.group(1)
+                    else:
+                        static[name_h] = str(value_h)
+                if bearer:
+                    lines.append(f"bearer_token_env_var = {json.dumps(bearer)}")
+                if static:
+                    lines.append("http_headers = { " + ", ".join(
+                        f"{json.dumps(k)} = {json.dumps(v)}"
+                        for k, v in sorted(static.items())) + " }")
+                if env_headers:
+                    lines.append("env_http_headers = { " + ", ".join(
+                        f"{json.dumps(k)} = {json.dumps(v)}"
+                        for k, v in sorted(env_headers.items())) + " }")
             env = cfg.get("env")
             if isinstance(env, dict) and env:
                 # ``${VAR}`` references pass through via env_vars so no

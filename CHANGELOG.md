@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.4] - 2026-12-30
+- Fixed: Codex MCP sync no longer writes canonical header env
+  references as literal `http_headers` values. Codex treats
+  `http_headers` as static and never expands `${VAR}`, so a remote
+  server's `Authorization: Bearer ${TOKEN}` reached Codex as the
+  literal text and auth failed there while working everywhere else.
+  A Bearer authorization reference now becomes
+  `bearer_token_env_var = "TOKEN"`, a header whose whole value is one
+  `${VAR}` reference becomes `env_http_headers`, and genuinely static
+  headers stay in `http_headers`. No secret values are written.
+- Tests: 25 → 26 (Codex bearer/env/static header translation,
+  case-insensitive header name and Bearer scheme).
+
 ## [0.2.3] - 2026-12-29
 - Fixed: re-sync no longer crashes (or silently rewrites text) when
   `memory.md` / `rules.md` contain backslash sequences — Windows
