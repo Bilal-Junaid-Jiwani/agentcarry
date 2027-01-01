@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.5] - 2027-01-01
+- Fixed: OpenCode MCP sync now rewrites canonical `${VAR}` references
+  to OpenCode's `{env:VAR}` in the `command`, `args`, `cwd` and remote
+  `url` too, not only in `env`/`headers`. OpenCode interpolates only
+  the `{env:VAR}` form, so a templated binary path, an API-key
+  argument or a `${MCP_HOST}` URL reached OpenCode as literal text and
+  the server failed to launch or authenticate there while working in
+  every other harness.
+- Tests: 26 → 27 (OpenCode env references in command/args/cwd/url).
+
 ## [0.2.4] - 2026-12-30
 - Fixed: Codex MCP sync no longer writes canonical header env
   references as literal `http_headers` values. Codex treats

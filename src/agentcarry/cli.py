@@ -20,7 +20,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.2.4"
+VERSION = "0.2.5"
 SPEC_VERSION = "0.1"
 BEGIN = "<!-- agentcarry:begin (managed — edit .agentcarry/ instead) -->"
 END = "<!-- agentcarry:end -->"
@@ -280,24 +280,34 @@ def _opencode_env_ref(value):
     """Canonical ``${VAR}`` references become OpenCode ``{env:VAR}``."""
     if isinstance(value, str):
         return _ENV_REF.sub(r"{env:\1}", value)
+    if isinstance(value, list):
+        return [_opencode_env_ref(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _opencode_env_ref(v) for k, v in value.items()}
     return value
 
 
 def _opencode_server(cfg: dict) -> dict | None:
+    # OpenCode interpolates only {env:VAR}; a canonical ${VAR} left
+    # anywhere in the entry — command, args, cwd or url, not just
+    # env/headers — reaches the server as literal text, so a binary
+    # path, an API-key argument or a templated host silently breaks
+    # in OpenCode while working in every other harness.
     if cfg.get("url"):
-        server = {"type": "remote", "url": cfg["url"]}
+        server = {"type": "remote", "url": _opencode_env_ref(cfg["url"])}
         headers = cfg.get("headers")
         if isinstance(headers, dict) and headers:
-            server["headers"] = {k: _opencode_env_ref(v) for k, v in headers.items()}
+            server["headers"] = _opencode_env_ref(headers)
         return server
     if cfg.get("command"):
         args = cfg.get("args") if isinstance(cfg.get("args"), list) else []
-        server = {"type": "local", "command": [cfg["command"], *args]}
+        server = {"type": "local",
+                  "command": _opencode_env_ref([cfg["command"], *args])}
         env = cfg.get("env")
         if isinstance(env, dict) and env:
-            server["environment"] = {k: _opencode_env_ref(v) for k, v in env.items()}
+            server["environment"] = _opencode_env_ref(env)
         if cfg.get("cwd"):
-            server["cwd"] = cfg["cwd"]
+            server["cwd"] = _opencode_env_ref(cfg["cwd"])
         return server
     return None
 

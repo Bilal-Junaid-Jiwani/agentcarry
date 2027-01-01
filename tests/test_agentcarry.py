@@ -124,6 +124,26 @@ class CarryTest(unittest.TestCase):
         self.assertEqual(servers["remote"]["headers"]["Authorization"],
                          "Bearer {env:REMOTE_TOKEN}")
 
+    def test_opencode_env_refs_in_command_args_cwd_and_url(self):
+        # OpenCode interpolates only {env:VAR}; canonical ${VAR} in the
+        # command, args, cwd or url must be rewritten too, not just in
+        # env/headers, or it reaches the server as literal text.
+        (self.bundle / "mcp.json").write_text(json.dumps({"mcpServers": {
+            "local": {"command": "${MCP_BIN}",
+                      "args": ["--key", "${API_KEY}", "--mode=fast"],
+                      "cwd": "${WORKDIR}"},
+            "remote": {"url": "https://${MCP_HOST}/mcp?key=${API_KEY}"},
+        }}))
+        self.run_cli("sync", "--target", str(self.root), "--harness", "opencode")
+        raw = (self.root / "opencode.json").read_text()
+        self.assertNotIn("${", raw)
+        servers = json.loads(raw)["mcp"]["servers"]
+        self.assertEqual(servers["local"]["command"],
+                         ["{env:MCP_BIN}", "--key", "{env:API_KEY}", "--mode=fast"])
+        self.assertEqual(servers["local"]["cwd"], "{env:WORKDIR}")
+        self.assertEqual(servers["remote"]["url"],
+                         "https://{env:MCP_HOST}/mcp?key={env:API_KEY}")
+
     def test_opencode_mcp_legacy_flat_shape_and_jsonc_skip(self):
         (self.bundle / "mcp.json").write_text(json.dumps({"mcpServers": {
             "docs": {"command": "npx", "args": ["-y", "docs-mcp"]},

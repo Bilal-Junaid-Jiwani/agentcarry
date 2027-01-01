@@ -86,7 +86,8 @@ carried — `${VAR}` references pass through via `env_vars`,
 Codex does not expand references inside static `http_headers`),
 Cursor and Copilot get `${VAR}` rewritten to their `${env:VAR}` form,
 and `opencode.json` (`mcp.servers`, local/remote `type`, command arrays,
-`environment`, and `${VAR}` rewritten to OpenCode's `{env:VAR}`). An existing
+`environment`, and `${VAR}` rewritten to OpenCode's `{env:VAR}` in the
+command, args, cwd, URL, env and headers alike). An existing
 legacy flat `mcp.<name>` OpenCode layout is kept as-is, and a JSONC-only
 OpenCode config is never shadowed. An existing MCP config that is not
 plain JSON (comments or trailing commas, common in VS Code's
