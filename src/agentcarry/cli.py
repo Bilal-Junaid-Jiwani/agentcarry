@@ -20,7 +20,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.2.5"
+VERSION = "0.2.6"
 SPEC_VERSION = "0.1"
 BEGIN = "<!-- agentcarry:begin (managed — edit .agentcarry/ instead) -->"
 END = "<!-- agentcarry:end -->"
@@ -298,8 +298,7 @@ def _opencode_server(cfg: dict) -> dict | None:
         headers = cfg.get("headers")
         if isinstance(headers, dict) and headers:
             server["headers"] = _opencode_env_ref(headers)
-        return server
-    if cfg.get("command"):
+    elif cfg.get("command"):
         args = cfg.get("args") if isinstance(cfg.get("args"), list) else []
         server = {"type": "local",
                   "command": _opencode_env_ref([cfg["command"], *args])}
@@ -308,8 +307,17 @@ def _opencode_server(cfg: dict) -> dict | None:
             server["environment"] = _opencode_env_ref(env)
         if cfg.get("cwd"):
             server["cwd"] = _opencode_env_ref(cfg["cwd"])
-        return server
-    return None
+    else:
+        return None
+    # A server the bundle disables must stay disabled here too:
+    # OpenCode defaults a missing ``enabled`` to true, so dropping
+    # ``enabled: false`` silently re-enabled it in this harness
+    # while every verbatim-copy harness kept it off. Only a real
+    # boolean is carried — anything else would fail OpenCode's
+    # config schema.
+    if isinstance(cfg.get("enabled"), bool):
+        server["enabled"] = cfg["enabled"]
+    return server
 
 
 def _sync_opencode_mcp(target: Path, servers: dict) -> str:
@@ -431,6 +439,16 @@ def sync_mcp(root: Path, target: Path, harnesses: list[str]) -> list[str]:
                 lines.append(f'args = {json.dumps(cfg["args"])}')
             if cfg.get("url"):
                 lines.append(f'url = {json.dumps(cfg["url"])}')
+            if cfg.get("command") and isinstance(cfg.get("cwd"), str) and cfg["cwd"]:
+                # Codex starts a stdio server in its ``cwd``; dropping
+                # it launched the server from the wrong directory
+                # (relative paths in args/env then resolved wrongly).
+                lines.append(f'cwd = {json.dumps(cfg["cwd"])}')
+            if isinstance(cfg.get("enabled"), bool):
+                # Same rule as OpenCode: a missing ``enabled``
+                # defaults to true in Codex, so ``enabled: false``
+                # in the bundle must be written, not dropped.
+                lines.append(f"enabled = {str(cfg['enabled']).lower()}")
             headers = cfg.get("headers")
             if isinstance(headers, dict) and headers:
                 # Codex does not expand ${VAR} inside http_headers —

@@ -217,6 +217,44 @@ class CarryTest(unittest.TestCase):
             self.assertEqual(remote["env_http_headers"], {"X-Api-Key": "API_KEY"})
             self.assertEqual(remote["http_headers"], {"X-Client": "agentcarry"})
 
+    def test_disabled_mcp_server_stays_disabled_in_codex_and_opencode(self):
+        # Codex and OpenCode default a missing `enabled` to true, so
+        # dropping `enabled: false` during translation silently
+        # re-enabled a switched-off server in those two harnesses.
+        # Codex also dropped a stdio server's `cwd`.
+        (self.bundle / "mcp.json").write_text(json.dumps({"mcpServers": {
+            "off-local": {"command": "npx", "args": ["-y", "off-mcp"],
+                          "cwd": "servers/off", "enabled": False},
+            "off-remote": {"url": "https://example.com/mcp", "enabled": False},
+            "on-local": {"command": "npx", "enabled": True},
+            "weird": {"command": "npx", "enabled": "false"},
+        }}))
+        self.assertEqual(self.run_cli("sync", "--target", str(self.root),
+                                      "--harness", "codex"), 0)
+        toml = (self.root / ".codex/config.toml").read_text()
+        self.assertIn('cwd = "servers/off"', toml)
+        self.assertEqual(toml.count("enabled = false"), 2)
+        self.assertEqual(toml.count("enabled = true"), 1)
+        # A non-boolean `enabled` is dropped, not written as a string
+        # Codex's schema would reject.
+        self.assertNotIn('enabled = "false"', toml)
+        if sys.version_info >= (3, 11):
+            import tomllib
+            parsed = tomllib.loads(toml)["mcp_servers"]
+            self.assertIs(parsed["off-local"]["enabled"], False)
+            self.assertEqual(parsed["off-local"]["cwd"], "servers/off")
+            self.assertIs(parsed["off-remote"]["enabled"], False)
+            self.assertIs(parsed["on-local"]["enabled"], True)
+            self.assertNotIn("enabled", parsed["weird"])
+        self.assertEqual(self.run_cli("sync", "--target", str(self.root),
+                                      "--harness", "opencode"), 0)
+        servers = json.loads((self.root / "opencode.json").read_text())["mcp"]["servers"]
+        self.assertIs(servers["off-local"]["enabled"], False)
+        self.assertEqual(servers["off-local"]["cwd"], "servers/off")
+        self.assertIs(servers["off-remote"]["enabled"], False)
+        self.assertIs(servers["on-local"]["enabled"], True)
+        self.assertNotIn("enabled", servers["weird"])
+
     def test_skills_copied(self):
         skill = self.bundle / "skills" / "demo-skill"
         skill.mkdir(parents=True)

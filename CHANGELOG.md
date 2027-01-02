@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.2.6] - 2027-01-02
+- Fixed: an MCP server marked `"enabled": false` in the bundle no
+  longer comes back to life in Codex and OpenCode. Their translators
+  rebuilt each entry from a fixed field list and dropped `enabled`,
+  and both harnesses default a missing `enabled` to true — so a
+  server deliberately switched off ran anyway in those two harnesses
+  while staying off everywhere else. A real boolean `enabled` is now
+  carried into Codex's `[mcp_servers.*]` table and both OpenCode
+  shapes (local and remote); non-boolean values are dropped rather
+  than written into configs whose schemas reject them.
+- Fixed: Codex MCP sync now carries a stdio server's `cwd`. It was
+  dropped, so the server started in Codex's working directory
+  instead of its own and relative paths in its args/env resolved
+  against the wrong place.
+- Tests: 27 → 28 (disabled local/remote servers stay disabled in
+  Codex + OpenCode, Codex `cwd`, non-boolean `enabled` dropped).
+
 ## [0.2.5] - 2027-01-01
 - Fixed: OpenCode MCP sync now rewrites canonical `${VAR}` references
   to OpenCode's `{env:VAR}` in the `command`, `args`, `cwd` and remote

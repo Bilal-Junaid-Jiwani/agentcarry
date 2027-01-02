@@ -87,7 +87,11 @@ Codex does not expand references inside static `http_headers`),
 Cursor and Copilot get `${VAR}` rewritten to their `${env:VAR}` form,
 and `opencode.json` (`mcp.servers`, local/remote `type`, command arrays,
 `environment`, and `${VAR}` rewritten to OpenCode's `{env:VAR}` in the
-command, args, cwd, URL, env and headers alike). An existing
+command, args, cwd, URL, env and headers alike). A server marked
+`"enabled": false` in the bundle stays disabled in Codex and OpenCode too
+(both default a missing `enabled` to true, so dropping it would silently
+re-enable the server there), and a stdio server's `cwd` is carried into
+Codex's `[mcp_servers.*]` table. An existing
 legacy flat `mcp.<name>` OpenCode layout is kept as-is, and a JSONC-only
 OpenCode config is never shadowed. An existing MCP config that is not
 plain JSON (comments or trailing commas, common in VS Code's
